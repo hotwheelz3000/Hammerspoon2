@@ -1,0 +1,140 @@
+name: Intel Tahoe build
+
+# Builds Hammerspoon 2 for Intel Macs on macOS 26 from the intel-tahoe branch, plus the newest
+# official release if the branch doesn't have it yet. Keep this file the same on main and
+# intel-tahoe: pushes use the branch's copy, and the weekly check uses main's.
+on:
+  push:
+    branches: [ intel-tahoe ]
+  schedule:
+    - cron: '17 9 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: intel-tahoe-${{ github.event_name }}-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      needed: ${{ steps.check.outputs.needed }}
+    steps:
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(git ls-remote --tags --refs https://github.com/Hammerspoon/Hammerspoon2.git \
+            | sed 's|.*refs/tags/||' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)"
+          [ -n "$version" ]
+          needed=true
+          if [ "${{ github.event_name }}" = schedule ] && gh release list -R "$GITHUB_REPOSITORY" -L 100 --json tagName \
+              -q '.[].tagName' | grep -qF "v$version-intel."; then needed=false; fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"; echo "needed=$needed" >> "$GITHUB_OUTPUT"
+          echo "Newest official version: $version. Build needed: $needed"
+
+  build:
+    needs: check
+    if: needs.check.outputs.needed == 'true'
+    # An Intel Mac running Tahoe, so the app is also tested on what it's built for.
+    runs-on: macos-26-intel
+    timeout-minutes: 120
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+      ZIP: Hammerspoon2-Intel-Tahoe.zip
+    outputs:
+      mode: ${{ steps.sign.outputs.mode }}
+      tag: ${{ steps.sign.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: intel-tahoe
+          fetch-depth: 0
+      - name: Add the newest official version
+        run: |
+          git fetch -q --no-tags https://github.com/Hammerspoon/Hammerspoon2.git "refs/tags/$VERSION:refs/tags/$VERSION"
+          if git merge-base --is-ancestor "$VERSION" HEAD; then echo "Already has $VERSION"; exit 0; fi
+          echo "README.md merge=ours" >> .git/info/attributes
+          git -c merge.ours.driver=true -c user.name=ci -c user.email=ci@localhost merge --no-edit "$VERSION"
+      - name: Select Xcode
+        run: |
+          sudo xcode-select -s /Applications/Xcode_26.6.app/Contents/Developer
+          xcodebuild -version
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '20'
+          cache: 'npm'
+      - run: npm ci
+      - run: npm run docs:generate
+      # The architecture and minimum macOS are set here as well as in the project, because Swift
+      # packages that ask for macOS 27 would otherwise be built for it, and without Intel code.
+      - name: Build
+        shell: bash
+        run: |
+          set -o pipefail
+          xcodebuild build -project "Hammerspoon 2.xcodeproj" -scheme Release -configuration Release \
+            -destination 'generic/platform=macOS' -derivedDataPath "$RUNNER_TEMP/dd" \
+            -skipPackagePluginValidation -skipMacroValidation \
+            MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" \
+            ARCHS=x86_64 MACOSX_DEPLOYMENT_TARGET=26.0 ONLY_ACTIVE_ARCH=NO GCC_TREAT_WARNINGS_AS_ERRORS=NO \
+            CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO \
+            > "$RUNNER_TEMP/build.log" 2>&1 || {
+              echo "=== ERRORS"; grep -E "error:" "$RUNNER_TEMP/build.log" | sort -u | head -150
+              echo "=== TAIL"; tail -40 "$RUNNER_TEMP/build.log"; exit 1; }
+      - name: Sign
+        id: sign
+        env:
+          HS2_SIGNING: ${{ secrets.HS2_SIGNING }}
+        run: |
+          scripts/intel/sign.sh keys
+          mode="$(cat "$RUNNER_TEMP/signing/mode")"; pub="$(cat "$RUNNER_TEMP/signing/edpub")"
+          tag="v$VERSION-intel.$GITHUB_RUN_NUMBER"
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"; echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          mkdir out; app="out/Hammerspoon 2.app"
+          ditto "$RUNNER_TEMP/dd/Build/Products/Release/Hammerspoon 2.app" "$app"
+          key=(/usr/libexec/PlistBuddy "$app/Contents/Info.plist" -c)
+          if [ "$mode" = real ]; then
+            [ "$("${key[@]}" "Print :SUPublicEDKey")" = "$pub" ] || { echo "HS2_SIGNING doesn't match the app's update key"; exit 1; }
+          else
+            "${key[@]}" "Set :SUPublicEDKey $pub"
+          fi
+          scripts/intel/sign.sh app "$app"
+          codesign --verify --deep --strict "$app"
+          codesign -d -r- "$app"
+          for f in "$app/Contents/MacOS/"* "$app/Contents/XPCServices/"*/Contents/MacOS/*; do lipo "$f" -verify_arch x86_64; done
+          ditto -c -k --sequesterRsrc --keepParent "$app" "$ZIP"
+          scripts/intel/feed.sh "$ZIP" "$VERSION" "$GITHUB_RUN_NUMBER" \
+            "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/" \
+            "https://github.com/$GITHUB_REPOSITORY/releases/tag/$tag" appcast.xml
+          cat appcast.xml
+      - name: Test on this Intel Mac
+        run: scripts/intel/test-app.sh "$PWD/$ZIP" "$VERSION" "$GITHUB_RUN_NUMBER"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: app
+          path: |
+            Hammerspoon2-Intel-Tahoe.zip
+            appcast.xml
+
+  release:
+    needs: build
+    if: needs.build.outputs.mode == 'real'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ needs.build.outputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: app
+      - run: |
+          gh release create "$TAG" Hammerspoon2-Intel-Tahoe.zip appcast.xml \
+            -R "$GITHUB_REPOSITORY" --target intel-tahoe --latest \
+            --title "Hammerspoon ${TAG#v} for Intel Macs on Tahoe" \
+            --notes "Unofficial build for Intel Macs on macOS 26. hs.ipc/hs2 and hs.keychain are off."
