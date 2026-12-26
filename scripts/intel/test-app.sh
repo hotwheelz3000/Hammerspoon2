@@ -29,10 +29,20 @@ stop
 
 echo "--- Updating from an older build"
 feed="$RUNNER_TEMP/feed"; mkdir -p "$feed"; cp "$zip" "$feed/"
-"$here/feed.sh" "$feed/$(basename "$zip")" "$version" "$build" http://localhost:8765/ http://localhost:8765/ "$feed/appcast.xml" || fail "feed"
-(cd "$feed" && exec python3 -m http.server 8765 >"$RUNNER_TEMP/http.log" 2>&1) &
+"$here/feed.sh" "$feed/$(basename "$zip")" "$version" "$build" http://127.0.0.1:8765/ http://127.0.0.1:8765/ "$feed/appcast.xml" || fail "feed"
+# Not Python's http.server, which can hang on CI looking up the Mac's host name
+node -e '
+const fs = require("fs"), path = require("path")
+require("http").createServer((req, res) => {
+    const file = path.join(process.argv[1], path.basename(req.url.split("?")[0]))
+    if (!fs.existsSync(file)) { console.log("404", req.url); res.writeHead(404); return res.end() }
+    console.log("200", req.url)
+    res.writeHead(200, { "Content-Length": fs.statSync(file).size })
+    fs.createReadStream(file).pipe(res)
+}).listen(8765, "127.0.0.1")' "$feed" > "$RUNNER_TEMP/http.log" 2>&1 &
 server=$!
-/usr/libexec/PlistBuddy -c "Set :CFBundleVersion 1" -c "Set :SUFeedURL http://localhost:8765/appcast.xml" "$plist"
+for _ in $(seq 1 20); do curl -sf -o /dev/null http://127.0.0.1:8765/appcast.xml && break; sleep 1; done
+/usr/libexec/PlistBuddy -c "Set :CFBundleVersion 1" -c "Set :SUFeedURL http://127.0.0.1:8765/appcast.xml" "$plist"
 /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" -c "Add :NSAppTransportSecurity:NSAllowsArbitraryLoads bool true" "$plist"
 "$here/sign.sh" outer "$app" || fail "re-signing"
 defaults write $id SUEnableAutomaticChecks -bool true
