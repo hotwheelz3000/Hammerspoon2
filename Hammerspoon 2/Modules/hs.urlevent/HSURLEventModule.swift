@@ -310,14 +310,18 @@ import JavaScriptCoreExtras
         return true
     }
 
+#if hasAttribute(diagnose)
     @diagnose(DeprecatedDeclaration, as: ignored, reason: "No suitable replacement exists")
+#endif
     @objc func getDefaultHandler(_ scheme: String) -> String? {
         // LSCopyDefaultHandlerForURLScheme is deprecated in macOS 12 but has no modern
         // replacement for scheme-only queries (NSWorkspace requires a full URL with host).
         return unsafe LSCopyDefaultHandlerForURLScheme(scheme as CFString)?.takeRetainedValue() as String?
     }
 
+#if hasAttribute(diagnose)
     @diagnose(DeprecatedDeclaration, as: ignored, reason: "No suitable replacement exists")
+#endif
     @objc func getAllHandlersForScheme(_ scheme: String) -> [String] {
         // LSCopyAllHandlersForURLScheme is deprecated in macOS 12 but has no modern replacement.
         guard let cfArray = unsafe LSCopyAllHandlersForURLScheme(scheme as CFString)?.takeRetainedValue() else {

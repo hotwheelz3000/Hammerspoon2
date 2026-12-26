@@ -147,7 +147,9 @@ import AppKit
         return wrap(service)
     }
 
+#if hasAttribute(diagnose)
     @diagnose(DeprecatedDeclaration, as: ignored, reason: "No suitable replacement exists")
+#endif
     @objc func servicesFor(_ items: [Any]) -> [HSSharingService] {
         let coerced = HSSharingService.coerceItems(items)
         return NSSharingService.sharingServices(forItems: coerced).map { wrap($0) }
