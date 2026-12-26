@@ -9,14 +9,14 @@ permissions:
   contents: read
 
 concurrency:
-  group: intel-tahoe
-  cancel-in-progress: true
+  group: intel-tahoe-${{ github.sha }}
+  cancel-in-progress: false
 
 jobs:
   build:
-    # Not xcode-27, which is often too busy to pick the job up. The app runs on macOS 26, so
-    # the macOS 26 SDK is enough.
-    runs-on: macos-26
+    # An Intel Mac running Tahoe, so the app is also tested on what it's built for. Waiting for a
+    # free Mac can take long enough that GitHub gives up, so everything happens in this one job.
+    runs-on: macos-26-intel
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
@@ -39,7 +39,7 @@ jobs:
           xcodebuild build -project "Hammerspoon 2.xcodeproj" -scheme Release -configuration Release \
             -destination 'generic/platform=macOS' -derivedDataPath "$RUNNER_TEMP/dd" \
             -skipPackagePluginValidation -skipMacroValidation \
-            ARCHS="arm64 x86_64" MACOSX_DEPLOYMENT_TARGET=26.0 ONLY_ACTIVE_ARCH=NO GCC_TREAT_WARNINGS_AS_ERRORS=NO \
+            ARCHS=x86_64 MACOSX_DEPLOYMENT_TARGET=26.0 ONLY_ACTIVE_ARCH=NO GCC_TREAT_WARNINGS_AS_ERRORS=NO \
             CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO \
             > "$RUNNER_TEMP/build.log" 2>&1 || {
               echo "=== ERRORS"; grep -E "error:" "$RUNNER_TEMP/build.log" | sort -u | head -150
@@ -61,20 +61,11 @@ jobs:
           name: app
           path: Hammerspoon2-Intel-Tahoe.zip
 
-  # Starts the app on a real Intel Mac running Tahoe, with a config that uses the JavaScript
-  # engine and the AppleScript helper.
-  test-on-intel:
-    needs: build
-    runs-on: macos-26-intel
-    timeout-minutes: 15
-    steps:
-      - uses: actions/download-artifact@v8
-        with:
-          name: app
+      # The config uses the JavaScript engine and the AppleScript helper.
       - name: Launch
         run: |
           sw_vers; uname -m
-          ditto -x -k Hammerspoon2-Intel-Tahoe.zip .
+          mkdir run && cd run && ditto -x -k ../Hammerspoon2-Intel-Tahoe.zip .
           mkdir -p ~/.config/Hammerspoon2
           cat > ~/.config/Hammerspoon2/init.js <<'JS'
           hs.fs.write("/tmp/hs-js.txt", "ok", true)
@@ -94,7 +85,7 @@ jobs:
           grep -q 42 /tmp/hs-osa.txt
 
   release:
-    needs: test-on-intel
+    needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write
