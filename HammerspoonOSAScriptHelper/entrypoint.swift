@@ -51,7 +51,7 @@ class HSOSAScriptXPCHelper {
             xpcListener = try XPCListener(service: HSOSAScriptServiceName,
                                           incomingSessionHandler: HSOSAScriptXPCHelper.xpcSessionHandler)
 #elseif TAHOE_INTEL
-            // Ad-hoc signed, so there is no team to require. See HSOSAScriptRunner.makeSession().
+            // Self-signed, so there is no team to require. See HSOSAScriptRunner.makeSession().
             xpcListener = try XPCListener(service: HSOSAScriptServiceName,
                                           incomingSessionHandler: HSOSAScriptXPCHelper.xpcSessionHandler)
 #else

@@ -75,9 +75,9 @@
 	<key>NSAccessibilityUsageDescription</key>
 	<string>Hammerspoon 2 requires accessibility permissions to control your Mac</string>
 	<key>SUFeedURL</key>
-	<string>https://www.hammerspoon.org/2/appcast.xml</string>
+	<string>https://github.com/hotwheelz3000/Hammerspoon2/releases/latest/download/appcast.xml</string>
 	<key>SUPublicEDKey</key>
-	<string>b80Gr+Jah+XpfNQYFHJRJylnYjTI+Wod047mzjS7OuI=</string>
+	<string>g5RoL3TDWX/lcF399RdJdpCIn7neMwVrDY+rA5/Atx4=</string>
 	<key>SURequireSignedFeed</key>
 	<true/>
 	<key>SUVerifyUpdateBeforeExtraction</key>

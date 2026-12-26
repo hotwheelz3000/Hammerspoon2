@@ -184,7 +184,7 @@ import JavaScriptCore
     @objc func start() {
 #if TAHOE_INTEL
         // The broker relies on code signing to keep other apps from running JavaScript here,
-        // which an ad-hoc signed build can't do, so it stays off rather than running unprotected.
+        // which needs an Apple team ID, so it stays off rather than running unprotected.
         AKError("hs.ipc: hs.ipc and the hs2 command are turned off in the Intel Tahoe build")
 #else
         if connection == nil {
