@@ -28,6 +28,8 @@ jobs:
           cache: 'npm'
       - run: npm ci
       - run: npm run docs:generate
+      # The architectures and minimum macOS are set here as well as in the project, because Swift
+      # packages that ask for macOS 27 would otherwise be built for it, and without Intel code.
       - name: Build
         shell: bash
         run: |
@@ -35,7 +37,7 @@ jobs:
           xcodebuild build -project "Hammerspoon 2.xcodeproj" -scheme Release -configuration Release \
             -destination 'generic/platform=macOS' -derivedDataPath "$RUNNER_TEMP/dd" \
             -skipPackagePluginValidation -skipMacroValidation \
-            ONLY_ACTIVE_ARCH=NO GCC_TREAT_WARNINGS_AS_ERRORS=NO \
+            ARCHS="arm64 x86_64" MACOSX_DEPLOYMENT_TARGET=26.0 ONLY_ACTIVE_ARCH=NO GCC_TREAT_WARNINGS_AS_ERRORS=NO \
             CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO \
             > "$RUNNER_TEMP/build.log" 2>&1 || {
               echo "=== ERRORS"; grep -E "error:" "$RUNNER_TEMP/build.log" | sort -u | head -150
