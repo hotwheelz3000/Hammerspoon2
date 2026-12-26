@@ -1,0 +1,108 @@
+name: Intel Tahoe build
+
+on:
+  push:
+    branches: [ intel-tahoe ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: intel-tahoe
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - name: Select Xcode
+        run: |
+          sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+          xcodebuild -version
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '20'
+          cache: 'npm'
+      - run: npm ci
+      - run: npm run docs:generate
+      - name: Build
+        shell: bash
+        run: |
+          set -o pipefail
+          xcodebuild build -project "Hammerspoon 2.xcodeproj" -scheme Release -configuration Release \
+            -destination 'generic/platform=macOS' -derivedDataPath "$RUNNER_TEMP/dd" \
+            -skipPackagePluginValidation -skipMacroValidation \
+            ONLY_ACTIVE_ARCH=NO GCC_TREAT_WARNINGS_AS_ERRORS=NO \
+            CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO \
+            > "$RUNNER_TEMP/build.log" 2>&1 || {
+              echo "=== ERRORS"; grep -E "error:" "$RUNNER_TEMP/build.log" | sort -u | head -150
+              echo "=== TAIL"; tail -40 "$RUNNER_TEMP/build.log"; exit 1; }
+      - name: Sign and check
+        run: |
+          mkdir out
+          ditto "$RUNNER_TEMP/dd/Build/Products/Release/Hammerspoon 2.app" "out/Hammerspoon 2.app"
+          codesign --force --deep --sign - "out/Hammerspoon 2.app"
+          codesign --verify --deep --strict "out/Hammerspoon 2.app"
+          find "out/Hammerspoon 2.app" -type f -perm +111 | while read -r f; do
+            file -b "$f" | grep -q Mach-O || continue
+            echo "$(lipo -archs "$f")  $f"
+            lipo -archs "$f" | grep -q x86_64
+          done
+          ditto -c -k --keepParent "out/Hammerspoon 2.app" Hammerspoon2-Intel-Tahoe.zip
+      - uses: actions/upload-artifact@v7
+        with:
+          name: app
+          path: Hammerspoon2-Intel-Tahoe.zip
+
+  # Starts the app on a real Intel Mac running Tahoe, with a config that uses the JavaScript
+  # engine and the AppleScript helper.
+  test-on-intel:
+    needs: build
+    runs-on: macos-26-intel
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: app
+      - name: Launch
+        run: |
+          sw_vers; uname -m
+          ditto -x -k Hammerspoon2-Intel-Tahoe.zip .
+          mkdir -p ~/.config/Hammerspoon2
+          cat > ~/.config/Hammerspoon2/init.js <<'JS'
+          hs.fs.write("/tmp/hs-js.txt", "ok", true)
+          hs.hotkey.bind(["cmd", "alt"], "k", () => {}, () => {})
+          hs.fs.write("/tmp/hs-screens.txt", String(hs.screen.all().length), true)
+          hs.fs.write("/tmp/hs-osa.txt", JSON.stringify(hs.osascript.applescriptSync("return 6 * 7")), true)
+          JS
+          defaults write net.tenshu.Hammerspoon-2 hasCompletedOnboarding -bool true
+          open "Hammerspoon 2.app"
+          sleep 45
+          for f in js screens osa; do echo "$f: $(cat /tmp/hs-$f.txt 2>&1)"; done
+          log show --last 2m --style compact --predicate 'process BEGINSWITH "Hammerspoon"' | grep -iE "error|fault|dyld" | head -40 || true
+          ls ~/Library/Logs/DiagnosticReports 2>/dev/null || true
+          head -c 6000 ~/Library/Logs/DiagnosticReports/Hammerspoon* 2>/dev/null || true
+          pgrep -lf "Hammerspoon 2"
+          grep -q ok /tmp/hs-js.txt
+          grep -q 42 /tmp/hs-osa.txt
+
+  release:
+    needs: test-on-intel
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: app
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "intel-tahoe-${{ github.run_number }}" Hammerspoon2-Intel-Tahoe.zip \
+            -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+            --title "Hammerspoon 2.0.0 for Intel Tahoe (build ${{ github.run_number }})" \
+            --notes "Unofficial build for Intel Macs on macOS 26. Auto-update, hs.ipc/hs2 and hs.keychain are off."

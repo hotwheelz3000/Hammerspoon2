@@ -12,7 +12,13 @@ import Combine
 // Sparkle supports a single updater per bundle, so everything that needs one shares this.
 @_documentation(visibility: private)
 enum AppUpdater {
+#if TAHOE_INTEL
+    // Official updates need macOS 27, so this build never starts the updater. Sparkle then
+    // reports that it can't check for updates, which disables the menu items.
+    static let controller = SPUStandardUpdaterController(startingUpdater: false, updaterDelegate: nil, userDriverDelegate: nil)
+#else
     static let controller = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
+#endif
     static var updater: SPUUpdater { controller.updater }
 }
 

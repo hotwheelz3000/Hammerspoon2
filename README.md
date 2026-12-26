@@ -12,6 +12,12 @@ The first version of Hammerspoon used Lua for its scripting engine, this is a mo
 
 Hammerspoon 2 requires macOS 27 or later.
 
+**This fork's `intel-tahoe` branch is an unofficial build for Intel Macs on macOS 26 (Tahoe).** Please don't report its problems to the Hammerspoon project. Compared with the official app:
+
+ * Automatic updates are off, because official updates need macOS 27
+ * `hs.ipc` and the `hs2` command are off, because they rely on the developer's code signature
+ * `hs.keychain` is unavailable, because it needs an Apple developer account
+
 ## How do I install it?
 
 ### Manually

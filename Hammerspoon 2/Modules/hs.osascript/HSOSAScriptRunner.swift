@@ -141,6 +141,10 @@ final class HSOSAScriptRunner: Sendable {
         let session = try XPCSession(xpcService: HSOSAScriptServiceName, options: .inactive)
 #if DEBUG
         AKWarning("OSASCRIPT XPC SERVICE RUNNING WITHOUT PEER REQUIREMENTS. This is a serious security risk, do not use this build for production.")
+#elseif TAHOE_INTEL
+        // This build is ad-hoc signed, so it has no team for a peer requirement to match. The
+        // helper is an XPC service inside our own bundle, which launchd only offers to this app.
+        AKDebug("hs.osascript: ad-hoc signed build, using the bundled helper without a team requirement")
 #else
         AKDebug("Enforcing peer requirement for XPC connections.")
         session.setPeerRequirement(.isFromSameTeam())

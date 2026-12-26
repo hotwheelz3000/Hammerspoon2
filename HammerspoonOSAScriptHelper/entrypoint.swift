@@ -50,6 +50,10 @@ class HSOSAScriptXPCHelper {
             HSOSAScriptXPCHelper.logger.warning("WARNING: Running without XPC peer checking. This is unsafe and should only be done in development.")
             xpcListener = try XPCListener(service: HSOSAScriptServiceName,
                                           incomingSessionHandler: HSOSAScriptXPCHelper.xpcSessionHandler)
+#elseif TAHOE_INTEL
+            // Ad-hoc signed, so there is no team to require. See HSOSAScriptRunner.makeSession().
+            xpcListener = try XPCListener(service: HSOSAScriptServiceName,
+                                          incomingSessionHandler: HSOSAScriptXPCHelper.xpcSessionHandler)
 #else
             HSOSAScriptXPCHelper.logger.info("Enforcing XPC peer requirements.")
             xpcListener = try XPCListener(service: HSOSAScriptServiceName,
